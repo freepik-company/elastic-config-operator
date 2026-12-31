@@ -175,7 +175,7 @@ func (r *IndexLifecyclePolicyReconciler) applyILMPolicy(ctx context.Context, esC
 			if json.Unmarshal(bodyBytes, &getBody) == nil {
 				if policyEntry, ok := getBody[policyName].(map[string]interface{}); ok {
 					if currentPolicy, ok := policyEntry["policy"].(map[string]interface{}); ok {
-						if controller.IsSubsetMatch(policy, currentPolicy) {
+						if controller.IsSubsetMatch(desiredILMPolicy(policy), currentPolicy) {
 							logger.Info(fmt.Sprintf("No drift detected for ILM policy %s, skipping apply", policyName))
 							return nil
 						}
@@ -241,4 +241,14 @@ func (r *IndexLifecyclePolicyReconciler) deleteILMPolicy(ctx context.Context, es
 	}
 
 	return nil
+}
+
+// desiredILMPolicy returns the policy body to compare with the one Elasticsearch returns.
+// The spec holds the PUT request body, {"policy": {...}}, while GET _ilm/policy/<name>
+// returns that body under <name>.policy, so the wrapper is removed before comparing.
+func desiredILMPolicy(policy map[string]interface{}) map[string]interface{} {
+	if inner, ok := policy["policy"].(map[string]interface{}); ok && len(policy) == 1 {
+		return inner
+	}
+	return policy
 }
