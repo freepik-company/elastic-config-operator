@@ -85,3 +85,19 @@ func TestILMPolicyMatchesCanonicalQuantities(t *testing.T) {
 		t.Error("other strings must still be compared exactly")
 	}
 }
+
+func TestILMPolicyMatchesServerDefaults(t *testing.T) {
+	current := decode(t, `{"phases":{"warm":{"min_age":"0ms","actions":{"shrink":{"number_of_shards":1,"allow_write_after_shrink":false}}},"delete":{"min_age":"30d","actions":{"delete":{"delete_searchable_snapshot":true}}}}}`)
+	omitted := decode(t, `{"phases":{"warm":{"actions":{"shrink":{"number_of_shards":1}}},"delete":{"min_age":"30d","actions":{"delete":{}}}}}`)
+	if !ilmPolicyMatches(omitted, current) {
+		t.Error("fields Elasticsearch fills with their default value must not be reported as drift")
+	}
+	notDefault := decode(t, `{"phases":{"warm":{"min_age":"0ms","actions":{"shrink":{"number_of_shards":1,"allow_write_after_shrink":false}}},"delete":{"min_age":"30d","actions":{"delete":{"delete_searchable_snapshot":false}}}}}`)
+	if ilmPolicyMatches(omitted, notDefault) {
+		t.Error("a field with a value other than its default must be reported as drift")
+	}
+	unknown := decode(t, `{"phases":{"warm":{"min_age":"0ms","actions":{"shrink":{"number_of_shards":1,"allow_write_after_shrink":false}}},"delete":{"min_age":"30d","actions":{"delete":{"delete_searchable_snapshot":true},"wait_for_snapshot":{"policy":"daily"}}}}}`)
+	if ilmPolicyMatches(omitted, unknown) {
+		t.Error("an action only in Elasticsearch must be reported as drift")
+	}
+}

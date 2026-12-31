@@ -259,22 +259,30 @@ func desiredILMPolicy(policy map[string]interface{}) map[string]interface{} {
 // ilmPolicyMatches reports whether the desired and current policies are equal.
 // A subset match is not enough here: a phase, action or setting removed from the spec
 // is still present in Elasticsearch, so it would never be re-applied. Elasticsearch
-// returns the policy as it was put, except that byte sizes and time values come back
-// in canonical form ("50GB" as "50gb"), so those are compared by value.
+// returns the policy as it was put, with two exceptions that are not reported as drift:
+//   - byte sizes and time values come back in canonical form ("50GB" as "50gb"), so
+//     they are compared by value;
+//   - some fields left out of the spec come back with their default value (see
+//     ilmDefault), so they are accepted when only Elasticsearch has them.
 func ilmPolicyMatches(desired, current map[string]interface{}) bool {
-	return ilmValuesEqual(desired, current)
+	return ilmValuesEqual(desired, current, nil)
 }
 
-func ilmValuesEqual(desired, current interface{}) bool {
+func ilmValuesEqual(desired, current interface{}, path []string) bool {
 	switch d := desired.(type) {
 	case map[string]interface{}:
 		c, ok := current.(map[string]interface{})
-		if !ok || len(d) != len(c) {
+		if !ok {
 			return false
 		}
 		for key, dVal := range d {
 			cVal, exists := c[key]
-			if !exists || !ilmValuesEqual(dVal, cVal) {
+			if !exists || !ilmValuesEqual(dVal, cVal, append(path[:len(path):len(path)], key)) {
+				return false
+			}
+		}
+		for key, cVal := range c {
+			if _, exists := d[key]; !exists && !isILMDefault(path, key, cVal) {
 				return false
 			}
 		}
@@ -285,7 +293,7 @@ func ilmValuesEqual(desired, current interface{}) bool {
 			return false
 		}
 		for i := range d {
-			if !ilmValuesEqual(d[i], c[i]) {
+			if !ilmValuesEqual(d[i], c[i], path) {
 				return false
 			}
 		}
@@ -304,6 +312,36 @@ func ilmValuesEqual(desired, current interface{}) bool {
 	dv, dKind, ok1 := parseILMQuantity(ds)
 	cv, cKind, ok2 := parseILMQuantity(cs)
 	return ok1 && ok2 && dKind == cKind && dv == cv
+}
+
+// ilmActionDefaults holds the fields Elasticsearch returns for an action even when the
+// spec leaves them out, with their default value.
+var ilmActionDefaults = map[string]map[string]interface{}{
+	"delete":              {"delete_searchable_snapshot": true},
+	"shrink":              {"allow_write_after_shrink": false},
+	"searchable_snapshot": {"force_merge_index": true},
+	"migrate":             {"enabled": true},
+	"allocate":            {"include": map[string]interface{}{}, "exclude": map[string]interface{}{}, "require": map[string]interface{}{}},
+	"downsample":          {"wait_timeout": "1d"},
+}
+
+// isILMDefault reports whether key, found only in the current policy at path, is a
+// field Elasticsearch fills in with its default value.
+func isILMDefault(path []string, key string, value interface{}) bool {
+	var def interface{}
+	switch {
+	case len(path) == 2 && path[0] == "phases" && key == "min_age":
+		def = "0ms"
+	case len(path) == 4 && path[0] == "phases" && path[2] == "actions":
+		v, ok := ilmActionDefaults[path[3]][key]
+		if !ok {
+			return false
+		}
+		def = v
+	default:
+		return false
+	}
+	return ilmValuesEqual(def, value, nil)
 }
 
 var ilmQuantity = regexp.MustCompile(`^(\d+(?:\.\d+)?)\s*(nanos|micros|ms|s|m|h|d|b|kb|mb|gb|tb|pb)$`)
