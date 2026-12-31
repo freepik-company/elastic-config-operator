@@ -175,7 +175,7 @@ func (r *IndexLifecyclePolicyReconciler) applyILMPolicy(ctx context.Context, esC
 			if json.Unmarshal(bodyBytes, &getBody) == nil {
 				if policyEntry, ok := getBody[policyName].(map[string]interface{}); ok {
 					if currentPolicy, ok := policyEntry["policy"].(map[string]interface{}); ok {
-						if controller.IsSubsetMatch(desiredILMPolicy(policy), currentPolicy) {
+						if ilmPolicyMatches(desiredILMPolicy(policy), currentPolicy) {
 							logger.Info(fmt.Sprintf("No drift detected for ILM policy %s, skipping apply", policyName))
 							return nil
 						}
@@ -251,4 +251,12 @@ func desiredILMPolicy(policy map[string]interface{}) map[string]interface{} {
 		return inner
 	}
 	return policy
+}
+
+// ilmPolicyMatches reports whether the desired and current policies are equal.
+// A subset match is not enough here: a phase, action or setting removed from the spec
+// is still present in Elasticsearch, so it would never be re-applied. Elasticsearch
+// returns the policy as it was put, so the match is checked in both directions.
+func ilmPolicyMatches(desired, current map[string]interface{}) bool {
+	return controller.IsSubsetMatch(desired, current) && controller.IsSubsetMatch(current, desired)
 }

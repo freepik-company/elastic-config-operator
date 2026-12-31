@@ -25,12 +25,12 @@ func TestDesiredILMPolicyMatchesGetResponse(t *testing.T) {
 	if controller.IsSubsetMatch(spec, current) {
 		t.Fatal("precondition: the wrapped spec should not match the unwrapped policy")
 	}
-	if !controller.IsSubsetMatch(desiredILMPolicy(spec), current) {
+	if !ilmPolicyMatches(desiredILMPolicy(spec), current) {
 		t.Error("unwrapped spec should match the policy returned by Elasticsearch")
 	}
 
 	changed := decode(t, `{"phases":{"delete":{"min_age":"7d","actions":{"delete":{"delete_searchable_snapshot":true}}},"hot":{"min_age":"0ms","actions":{"rollover":{"max_age":"1d"}}}}}`)
-	if controller.IsSubsetMatch(desiredILMPolicy(spec), changed) {
+	if ilmPolicyMatches(desiredILMPolicy(spec), changed) {
 		t.Error("a different min_age must still be reported as drift")
 	}
 }
@@ -43,5 +43,23 @@ func TestDesiredILMPolicyWithoutWrapper(t *testing.T) {
 	extra := decode(t, `{"policy":{"phases":{}},"other":1}`)
 	if got := desiredILMPolicy(extra); got["other"] == nil {
 		t.Errorf("a spec with keys besides policy should be used as is, got %v", got)
+	}
+}
+
+func TestILMPolicyMatchesDetectsRemovals(t *testing.T) {
+	current := decode(t, `{"phases":{"hot":{"min_age":"0ms","actions":{"rollover":{"max_age":"1d","max_primary_shard_size":"50gb"},"set_priority":{"priority":100}}},"delete":{"min_age":"30d","actions":{"delete":{}}}}}`)
+	cases := map[string]string{
+		"phase removed":   `{"phases":{"hot":{"min_age":"0ms","actions":{"rollover":{"max_age":"1d","max_primary_shard_size":"50gb"},"set_priority":{"priority":100}}}}}`,
+		"action removed":  `{"phases":{"hot":{"min_age":"0ms","actions":{"rollover":{"max_age":"1d","max_primary_shard_size":"50gb"}}},"delete":{"min_age":"30d","actions":{"delete":{}}}}}`,
+		"setting removed": `{"phases":{"hot":{"min_age":"0ms","actions":{"rollover":{"max_age":"1d"},"set_priority":{"priority":100}}},"delete":{"min_age":"30d","actions":{"delete":{}}}}}`,
+	}
+	for name, desired := range cases {
+		if ilmPolicyMatches(decode(t, desired), current) {
+			t.Errorf("%s: must be reported as drift", name)
+		}
+	}
+	same := `{"phases":{"delete":{"actions":{"delete":{}},"min_age":"30d"},"hot":{"actions":{"set_priority":{"priority":"100"},"rollover":{"max_primary_shard_size":"50gb","max_age":"1d"}},"min_age":"0ms"}}}`
+	if !ilmPolicyMatches(decode(t, same), current) {
+		t.Error("the same policy in another key order or with a number as string must match")
 	}
 }
