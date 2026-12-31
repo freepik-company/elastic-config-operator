@@ -23,6 +23,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
 
 	"github.com/elastic/go-elasticsearch/v8"
 	"k8s.io/apimachinery/pkg/watch"
@@ -256,7 +259,76 @@ func desiredILMPolicy(policy map[string]interface{}) map[string]interface{} {
 // ilmPolicyMatches reports whether the desired and current policies are equal.
 // A subset match is not enough here: a phase, action or setting removed from the spec
 // is still present in Elasticsearch, so it would never be re-applied. Elasticsearch
-// returns the policy as it was put, so the match is checked in both directions.
+// returns the policy as it was put, except that byte sizes and time values come back
+// in canonical form ("50GB" as "50gb"), so those are compared by value.
 func ilmPolicyMatches(desired, current map[string]interface{}) bool {
-	return controller.IsSubsetMatch(desired, current) && controller.IsSubsetMatch(current, desired)
+	return ilmValuesEqual(desired, current)
+}
+
+func ilmValuesEqual(desired, current interface{}) bool {
+	switch d := desired.(type) {
+	case map[string]interface{}:
+		c, ok := current.(map[string]interface{})
+		if !ok || len(d) != len(c) {
+			return false
+		}
+		for key, dVal := range d {
+			cVal, exists := c[key]
+			if !exists || !ilmValuesEqual(dVal, cVal) {
+				return false
+			}
+		}
+		return true
+	case []interface{}:
+		c, ok := current.([]interface{})
+		if !ok || len(d) != len(c) {
+			return false
+		}
+		for i := range d {
+			if !ilmValuesEqual(d[i], c[i]) {
+				return false
+			}
+		}
+		return true
+	case nil:
+		return current == nil
+	}
+	if controller.IsSubsetMatch(desired, current) {
+		return true
+	}
+	ds, ok1 := desired.(string)
+	cs, ok2 := current.(string)
+	if !ok1 || !ok2 {
+		return false
+	}
+	dv, dKind, ok1 := parseILMQuantity(ds)
+	cv, cKind, ok2 := parseILMQuantity(cs)
+	return ok1 && ok2 && dKind == cKind && dv == cv
+}
+
+var ilmQuantity = regexp.MustCompile(`^(\d+(?:\.\d+)?)\s*(nanos|micros|ms|s|m|h|d|b|kb|mb|gb|tb|pb)$`)
+
+var ilmUnits = map[string]struct {
+	kind   string
+	factor float64
+}{
+	"nanos": {"time", 1}, "micros": {"time", 1e3}, "ms": {"time", 1e6}, "s": {"time", 1e9},
+	"m": {"time", 60e9}, "h": {"time", 3600e9}, "d": {"time", 86400e9},
+	"b": {"bytes", 1}, "kb": {"bytes", 1 << 10}, "mb": {"bytes", 1 << 20}, "gb": {"bytes", 1 << 30},
+	"tb": {"bytes", 1 << 40}, "pb": {"bytes", 1 << 50},
+}
+
+// parseILMQuantity parses an Elasticsearch byte size or time value, ignoring case,
+// into its amount in bytes or nanoseconds. Any other string is not a quantity.
+func parseILMQuantity(s string) (float64, string, bool) {
+	m := ilmQuantity.FindStringSubmatch(strings.ToLower(strings.TrimSpace(s)))
+	if m == nil {
+		return 0, "", false
+	}
+	n, err := strconv.ParseFloat(m[1], 64)
+	if err != nil {
+		return 0, "", false
+	}
+	u := ilmUnits[m[2]]
+	return n * u.factor, u.kind, true
 }

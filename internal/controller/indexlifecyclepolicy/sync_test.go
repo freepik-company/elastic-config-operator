@@ -63,3 +63,25 @@ func TestILMPolicyMatchesDetectsRemovals(t *testing.T) {
 		t.Error("the same policy in another key order or with a number as string must match")
 	}
 }
+
+func TestILMPolicyMatchesCanonicalQuantities(t *testing.T) {
+	current := decode(t, `{"phases":{"hot":{"min_age":"0ms","actions":{"rollover":{"max_age":"1d","max_primary_shard_size":"50gb","max_size":"1610612736b"}}}}}`)
+	same := decode(t, `{"phases":{"hot":{"min_age":"0MS","actions":{"rollover":{"max_age":"1D","max_primary_shard_size":"50GB","max_size":"1.5gb"}}}}}`)
+	if !ilmPolicyMatches(same, current) {
+		t.Error("sizes and times in another case or unit must match their canonical form")
+	}
+	for name, desired := range map[string]string{
+		"other size":       `{"phases":{"hot":{"min_age":"0ms","actions":{"rollover":{"max_age":"1d","max_primary_shard_size":"40gb","max_size":"1610612736b"}}}}}`,
+		"other time":       `{"phases":{"hot":{"min_age":"0ms","actions":{"rollover":{"max_age":"2d","max_primary_shard_size":"50gb","max_size":"1610612736b"}}}}}`,
+		"time is not size": `{"phases":{"hot":{"min_age":"0b","actions":{"rollover":{"max_age":"1d","max_primary_shard_size":"50gb","max_size":"1610612736b"}}}}}`,
+	} {
+		if ilmPolicyMatches(decode(t, desired), current) {
+			t.Errorf("%s: must be reported as drift", name)
+		}
+	}
+	repo := decode(t, `{"phases":{"cold":{"actions":{"searchable_snapshot":{"snapshot_repository":"Backups"}}}}}`)
+	repoCur := decode(t, `{"phases":{"cold":{"actions":{"searchable_snapshot":{"snapshot_repository":"backups"}}}}}`)
+	if ilmPolicyMatches(repo, repoCur) {
+		t.Error("other strings must still be compared exactly")
+	}
+}
