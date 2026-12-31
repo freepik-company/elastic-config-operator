@@ -101,3 +101,19 @@ func TestILMPolicyMatchesServerDefaults(t *testing.T) {
 		t.Error("an action only in Elasticsearch must be reported as drift")
 	}
 }
+
+func TestILMPolicyMatchesUnitlessZero(t *testing.T) {
+	current := decode(t, `{"phases":{"hot":{"min_age":"0ms","actions":{"rollover":{"max_age":"1d"}}}}}`)
+	for _, desired := range []string{
+		`{"phases":{"hot":{"min_age":"0","actions":{"rollover":{"max_age":"1d"}}}}}`,
+		`{"phases":{"hot":{"min_age":0,"actions":{"rollover":{"max_age":"1d"}}}}}`,
+	} {
+		if !ilmPolicyMatches(decode(t, desired), current) {
+			t.Errorf("a unitless zero must match 0ms: %s", desired)
+		}
+	}
+	nonZero := decode(t, `{"phases":{"hot":{"min_age":"1d","actions":{"rollover":{"max_age":"1d"}}}}}`)
+	if ilmPolicyMatches(decode(t, `{"phases":{"hot":{"min_age":"0","actions":{"rollover":{"max_age":"1d"}}}}}`), nonZero) {
+		t.Error("a unitless zero must not match a non-zero value")
+	}
+}

@@ -304,6 +304,9 @@ func ilmValuesEqual(desired, current interface{}, path []string) bool {
 	if controller.IsSubsetMatch(desired, current) {
 		return true
 	}
+	if isUnitlessZero(desired) || isUnitlessZero(current) {
+		return isZeroQuantity(desired) && isZeroQuantity(current)
+	}
 	ds, ok1 := desired.(string)
 	cs, ok2 := current.(string)
 	if !ok1 || !ok2 {
@@ -369,4 +372,32 @@ func parseILMQuantity(s string) (float64, string, bool) {
 	}
 	u := ilmUnits[m[2]]
 	return n * u.factor, u.kind, true
+}
+
+// isUnitlessZero reports whether v is 0 without a unit, which Elasticsearch accepts for
+// any byte size or time value and returns in canonical form ("0ms", "0b").
+func isUnitlessZero(v interface{}) bool {
+	switch x := v.(type) {
+	case string:
+		return strings.TrimSpace(x) == "0"
+	case float64:
+		return x == 0
+	case int:
+		return x == 0
+	case int64:
+		return x == 0
+	}
+	return false
+}
+
+func isZeroQuantity(v interface{}) bool {
+	if isUnitlessZero(v) {
+		return true
+	}
+	s, ok := v.(string)
+	if !ok {
+		return false
+	}
+	n, _, ok := parseILMQuantity(s)
+	return ok && n == 0
 }
