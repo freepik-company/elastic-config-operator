@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -314,8 +315,15 @@ func ilmValuesEqual(desired, current interface{}, path []string) bool {
 	}
 	dv, dKind, ok1 := parseILMQuantity(ds)
 	cv, cKind, ok2 := parseILMQuantity(cs)
-	return ok1 && ok2 && dKind == cKind && dv == cv
+	if !ok1 || !ok2 || dKind != cKind {
+		return false
+	}
+	// Elasticsearch stores fractional values ("1.1gb", "1.5h") rounded to a whole
+	// number of bytes or milliseconds, so values closer than that are equal.
+	return math.Abs(dv-cv) < ilmQuantityTolerance[dKind]
 }
+
+var ilmQuantityTolerance = map[string]float64{"bytes": 1, "time": 1e6}
 
 // ilmActionDefaults holds the fields Elasticsearch returns for an action even when the
 // spec leaves them out, with their default value.
