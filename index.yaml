@@ -2,6 +2,34 @@ apiVersion: v1
 entries:
   elastic-config-operator:
   - apiVersion: v2
+    appVersion: 0.0.13
+    created: "2026-12-31T19:10:56.857021533Z"
+    description: A Kubernetes operator to manage Elasticsearch and OpenSearch configuration  (ILM/ISM
+      policies, Index Templates, Snapshot Lifecycle Policies,  Snapshot Repositories,
+      and Cluster Settings) as Kubernetes Custom Resources.
+    digest: 74039cdbb1f113ed7109e267a362eb917f6011f4764d2f579f85ae2d814ecf77
+    home: https://github.com/freepik-company/elastic-config-operator
+    keywords:
+    - freepik
+    - elasticsearch
+    - eck
+    - elastic
+    - ilm
+    - slm
+    - operator
+    - gitops
+    kubeVersion: '>=1.11.3-0'
+    maintainers:
+    - email: fradejasdaniel@gmail.com
+      name: Daniel Fradejas
+    name: elastic-config-operator
+    sources:
+    - https://github.com/freepik-company/elastic-config-operator
+    type: application
+    urls:
+    - elastic-config-operator-0.0.13.tgz
+    version: 0.0.13
+  - apiVersion: v2
     appVersion: 0.0.12
     created: "2026-04-08T11:58:40.939297699Z"
     description: A Kubernetes operator to manage Elasticsearch and OpenSearch configuration  (ILM/ISM
@@ -225,4 +253,4 @@ entries:
     urls:
     - elastic-config-operator-0.0.1.tgz
     version: 0.0.1
-generated: "2026-04-08T11:58:40.939366157Z"
+generated: "2026-12-31T19:10:56.857044178Z"
