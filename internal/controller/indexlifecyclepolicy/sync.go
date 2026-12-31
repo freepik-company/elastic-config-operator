@@ -318,12 +318,14 @@ func ilmValuesEqual(desired, current interface{}, path []string) bool {
 	if !ok1 || !ok2 || dKind != cKind {
 		return false
 	}
-	// Elasticsearch stores fractional values ("1.1gb", "1.5h") rounded to a whole
-	// number of bytes or milliseconds, so values closer than that are equal.
-	return math.Abs(dv-cv) < ilmQuantityTolerance[dKind]
+	if dKind == "bytes" {
+		// Elasticsearch stores a fractional size ("1.1gb") as its whole number of
+		// bytes, truncated, so compare the sizes as it stores them.
+		return math.Trunc(dv) == math.Trunc(cv)
+	}
+	// Elasticsearch rejects fractional time values, so times are compared exactly.
+	return dv == cv
 }
-
-var ilmQuantityTolerance = map[string]float64{"bytes": 1, "time": 1e6}
 
 // ilmActionDefaults holds the fields Elasticsearch returns for an action even when the
 // spec leaves them out, with their default value.

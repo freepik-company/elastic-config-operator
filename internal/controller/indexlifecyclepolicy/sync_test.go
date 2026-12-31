@@ -119,14 +119,13 @@ func TestILMPolicyMatchesUnitlessZero(t *testing.T) {
 }
 
 func TestILMPolicyMatchesFractionalQuantities(t *testing.T) {
-	// 1.1gb is 1181116006.4 bytes; Elasticsearch keeps a whole number of bytes.
-	current := decode(t, `{"phases":{"hot":{"min_age":"5400000ms","actions":{"rollover":{"max_size":"1181116006b"}}}}}`)
-	desired := decode(t, `{"phases":{"hot":{"min_age":"1.5h","actions":{"rollover":{"max_size":"1.1gb"}}}}}`)
-	if !ilmPolicyMatches(desired, current) {
-		t.Error("fractional sizes and times must match their rounded canonical form")
+	// 1.1gb is 1181116006.4 bytes; Elasticsearch stores 1181116006b.
+	current := decode(t, `{"phases":{"hot":{"min_age":"90m","actions":{"rollover":{"max_size":"1181116006b"}}}}}`)
+	if !ilmPolicyMatches(decode(t, `{"phases":{"hot":{"min_age":"90m","actions":{"rollover":{"max_size":"1.1gb"}}}}}`), current) {
+		t.Error("a fractional size must match the truncated bytes Elasticsearch stores")
 	}
-	other := decode(t, `{"phases":{"hot":{"min_age":"1.5h","actions":{"rollover":{"max_size":"1.2gb"}}}}}`)
-	if ilmPolicyMatches(other, current) {
-		t.Error("a different fractional size must be reported as drift")
+	oneByteMore := decode(t, `{"phases":{"hot":{"min_age":"90m","actions":{"rollover":{"max_size":"1181116007b"}}}}}`)
+	if ilmPolicyMatches(decode(t, `{"phases":{"hot":{"min_age":"90m","actions":{"rollover":{"max_size":"1.1gb"}}}}}`), oneByteMore) {
+		t.Error("a size one byte away from the stored one must be reported as drift")
 	}
 }
